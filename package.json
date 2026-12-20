@@ -1,6 +1,6 @@
 {
   "name": "@farryq/mcpsync",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zero-dependency cross-client MCP config converter & sync CLI — keep Claude Desktop, Cursor, VS Code (.vscode/mcp.json), Windsurf & Cline in sync from one mcp.json with CI drift checks.",
   "type": "module",
   "license": "MIT",

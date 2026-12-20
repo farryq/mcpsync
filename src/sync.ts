@@ -107,6 +107,16 @@ export function renderClientConfig(
   return base;
 }
 
+export function filterServers(servers: ServerMap, exclude: string[]): ServerMap {
+  if (exclude.length === 0) return servers;
+  const skip = new Set(exclude.map((s) => s.trim()).filter(Boolean));
+  const out: ServerMap = {};
+  for (const [k, v] of Object.entries(servers)) {
+    if (!skip.has(k)) out[k] = v;
+  }
+  return out;
+}
+
 export function stableEqual(a: unknown, b: unknown): boolean {
   return stableSerialize(a) === stableSerialize(b);
 }

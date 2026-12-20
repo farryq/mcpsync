@@ -4,13 +4,14 @@ import {
   CLIENT_SPECS,
   createDemoConfig,
   extractServers,
+  filterServers,
   lintServers,
   renderClientConfig,
   stableEqual,
   type ClientName,
 } from "./sync.js";
 
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
 const ALL_CLIENTS: ClientName[] = ["claude", "cursor", "vscode", "windsurf", "cline"];
 
 function printHelp(): void {
@@ -23,8 +24,11 @@ Usage:
 Options:
   --source <file>    Canonical MCP config path (default: mcp.json)
   --targets <list>   Comma-separated clients: claude,cursor,vscode,windsurf,cline (default: cursor,vscode)
+  --exclude <list>   Comma-separated server names to exclude from sync
   --dry-run          Print planned changes without writing files
   --check            Exit 1 if any target config is missing or out of sync (CI drift gate)
+  --fail-on-warn     Exit 1 if unpinned npx or plaintext secret warnings are found
+  --format <fmt>     Output format: text | json (default: text)
   --demo             Preview conversion using built-in sample config
   -h, --help         Show help
   -v, --version      Show version
@@ -35,8 +39,11 @@ function main(): void {
   const args = process.argv.slice(2);
   let source = "mcp.json";
   let targets: ClientName[] = ["cursor", "vscode"];
+  let exclude: string[] = [];
   let dryRun = false;
   let check = false;
+  let failOnWarn = false;
+  let format: "text" | "json" = "text";
   let demo = false;
 
   for (let i = 0; i < args.length; i++) {
@@ -57,12 +64,29 @@ function main(): void {
       check = true;
       continue;
     }
+    if (a === "--fail-on-warn") {
+      failOnWarn = true;
+      continue;
+    }
     if (a === "--demo") {
       demo = true;
       continue;
     }
     if (a === "--source") {
       source = args[++i] ?? source;
+      continue;
+    }
+    if (a === "--exclude") {
+      exclude = (args[++i] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+      continue;
+    }
+    if (a === "--format") {
+      const next = args[++i];
+      if (next !== "text" && next !== "json") {
+        console.error(`Error: invalid --format "${next}". Use text or json.`);
+        process.exit(2);
+      }
+      format = next;
       continue;
     }
     if (a === "--targets") {
@@ -81,10 +105,10 @@ function main(): void {
 
   let servers;
   if (demo) {
-    servers = createDemoConfig().mcpServers;
+    servers = filterServers(createDemoConfig().mcpServers, exclude);
   } else {
     try {
-      servers = extractServers(JSON.parse(readFileSync(resolve(source), "utf8")));
+      servers = filterServers(extractServers(JSON.parse(readFileSync(resolve(source), "utf8"))), exclude);
     } catch (err) {
       console.error(`Error reading "${source}": ${(err as Error).message}`);
       process.exit(2);
@@ -92,21 +116,30 @@ function main(): void {
   }
 
   const warnings = lintServers(servers);
-  for (const w of warnings) {
-    console.log(`[WARN] ${w.code} (${w.server}): ${w.message}`);
+  if (format === "text") {
+    for (const w of warnings) {
+      console.log(`[WARN] ${w.code} (${w.server}): ${w.message}`);
+    }
   }
 
   if (demo) {
-    for (const client of targets) {
-      const spec = CLIENT_SPECS[client];
-      const rendered = renderClientConfig(servers, client);
-      console.log(`\n--- ${client} (${spec.defaultPath}) ---`);
-      console.log(JSON.stringify(rendered, null, 2));
+    if (format === "json") {
+      const outputs = Object.fromEntries(targets.map((c) => [c, renderClientConfig(servers, c)]));
+      console.log(JSON.stringify({ warnings, targets: outputs }, null, 2));
+    } else {
+      for (const client of targets) {
+        const spec = CLIENT_SPECS[client];
+        const rendered = renderClientConfig(servers, client);
+        console.log(`\n--- ${client} (${spec.defaultPath}) ---`);
+        console.log(JSON.stringify(rendered, null, 2));
+      }
     }
+    if (failOnWarn && warnings.length > 0) process.exit(1);
     return;
   }
 
   let drifted = 0;
+  const results: Array<{ client: ClientName; path: string; status: string }> = [];
   for (const client of targets) {
     const spec = CLIENT_SPECS[client];
     const dest = resolve(spec.defaultPath);
@@ -122,26 +155,34 @@ function main(): void {
     const inSync = existing !== undefined && stableEqual(existing, desired);
 
     if (inSync) {
-      console.log(`[OK]     ${spec.defaultPath} (in sync)`);
+      results.push({ client, path: spec.defaultPath, status: "in_sync" });
+      if (format === "text") console.log(`[OK]     ${spec.defaultPath} (in sync)`);
       continue;
     }
 
     drifted++;
     if (check) {
-      console.log(`[DRIFT]  ${spec.defaultPath} (${existing ? "out of sync" : "missing"})`);
+      results.push({ client, path: spec.defaultPath, status: existing ? "out_of_sync" : "missing" });
+      if (format === "text") console.log(`[DRIFT]  ${spec.defaultPath} (${existing ? "out of sync" : "missing"})`);
       continue;
     }
     if (dryRun) {
-      console.log(`[PLAN]   ${spec.defaultPath} (${existing ? "update" : "create"})`);
+      results.push({ client, path: spec.defaultPath, status: existing ? "plan_update" : "plan_create" });
+      if (format === "text") console.log(`[PLAN]   ${spec.defaultPath} (${existing ? "update" : "create"})`);
       continue;
     }
 
     mkdirSync(dirname(dest), { recursive: true });
     writeFileSync(dest, JSON.stringify(desired, null, 2) + "\n", "utf8");
-    console.log(`[SYNCED] ${spec.defaultPath}`);
+    results.push({ client, path: spec.defaultPath, status: "synced" });
+    if (format === "text") console.log(`[SYNCED] ${spec.defaultPath}`);
   }
 
-  if (check && drifted > 0) {
+  if (format === "json") {
+    console.log(JSON.stringify({ warnings, drifted, results }, null, 2));
+  }
+
+  if ((check && drifted > 0) || (failOnWarn && warnings.length > 0)) {
     process.exit(1);
   }
 }

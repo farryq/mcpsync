@@ -3,6 +3,7 @@ export {
   extractServers,
   lintServers,
   renderClientConfig,
+  filterServers,
   stableEqual,
   createDemoConfig,
   type ClientName,

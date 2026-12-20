@@ -11,8 +11,9 @@ npx @farryq/mcpsync --demo --targets cursor,vscode
 # Sync Cursor & VS Code configs from mcp.json
 npx @farryq/mcpsync --source mcp.json --targets cursor,vscode
 
-# CI drift check (exits 1 if out of sync or missing)
-npx @farryq/mcpsync --source mcp.json --targets cursor,vscode --check
+# CI drift & hygiene check (exits 1 if out of sync, missing, or unpinned npx/secret warnings)
+npx @farryq/mcpsync --source mcp.json --targets cursor,vscode --exclude local-dev --check --fail-on-warn
+npx @farryq/mcpsync --demo --format json
 ```
 
 ## GitHub Actions
