@@ -1,0 +1,23 @@
+name: "mcpsync — Cross-Client MCP Config Sync Check"
+description: "Verify Cursor, VS Code, Claude, Windsurf, and Cline MCP configs stay in sync with your canonical mcp.json."
+author: "farryq"
+branding:
+  icon: "refresh-cw"
+  color: "purple"
+
+inputs:
+  source:
+    description: "Path to canonical mcp.json source file"
+    required: false
+    default: "mcp.json"
+  targets:
+    description: "Comma-separated clients: claude,cursor,vscode,windsurf,cline"
+    required: false
+    default: "cursor,vscode"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Check MCP config drift
+      shell: bash
+      run: npx -y @farryq/mcpsync --source "${{ inputs.source }}" --targets "${{ inputs.targets }}" --check
